@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>斬撃豆腐 - シェフに、角をぶつけろ</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body { background: #140f0c; color: #fff; font-family: 'Hiragino Mincho ProN', 'Yu Mincho', serif; overflow: hidden; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+
+    /* 上部HUD */
+    #hud {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+      padding: 12px 16px; display: none; flex-direction: column; gap: 6px; pointer-events: none;
+    }
+    .hud-row { display: flex; justify-content: space-between; align-items: baseline; }
+    #hp-text { font-size: 28px; font-weight: bold; color: #fff; text-shadow: 0 2px 6px #000; }
+    #dist-text { font-size: 18px; font-weight: bold; color: #ffe082; text-shadow: 0 2px 6px #000; }
+    .prog-bar { width: 100%; height: 6px; background: rgba(255,255,255,0.22); border-radius: 3px; overflow: hidden; }
+    .prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #ffeb3b, #ff5252); }
+    #phase-msg {
+      position: fixed; top: 18%; left: 50%; transform: translateX(-50%);
+      font-size: clamp(16px, 4vw, 24px); font-weight: bold; color: #fff;
+      text-shadow: 0 0 10px #000, 0 2px 4px #000; text-align: center;
+      background: rgba(0,0,0,0.45); padding: 6px 16px; border-radius: 6px;
+      pointer-events: none; z-index: 25; display: none; white-space: nowrap;
+    }
+
+    /* タイトル＆結果オーバーレイ */
+    .overlay {
+      position: fixed; inset: 0; z-index: 100;
+      background: radial-gradient(circle at center, rgba(40,28,20,0.88), rgba(10,7,5,0.96));
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 20px;
+    }
+    .title {
+      font-size: clamp(42px, 10vw, 72px); font-weight: 900; letter-spacing: 8px;
+      color: #fff; text-shadow: 0 0 24px rgba(255,255,255,0.6), 0 4px 0 #3e2723;
+      margin-bottom: 8px;
+    }
+    .catch { font-size: 16px; color: #ffeb3b; letter-spacing: 3px; margin-bottom: 24px; }
+    .desc {
+      max-width: 420px; font-size: 14px; line-height: 1.8; color: #e0d6cc;
+      background: rgba(0,0,0,0.45); border: 1px solid rgba(255,235,59,0.35);
+      border-radius: 10px; padding: 14px 18px; margin-bottom: 26px; font-family: sans-serif;
+    }
+    .btn {
+      padding: 15px 46px; font-size: 20px; font-weight: bold; color: #1b120d;
+      background: linear-gradient(180deg, #fffde7, #ffca28);
+      border: 2px solid #fff; border-radius: 10px; cursor: pointer;
+      box-shadow: 0 6px 20px rgba(255,202,40,0.4); font-family: sans-serif;
+    }
+    .btn:active { transform: translateY(2px); }
+
+    #result-screen { display: none; }
+    #result-title { font-size: clamp(38px, 9vw, 64px); font-weight: 900; margin-bottom: 10px; }
+    #result-title.win { color: #ffeb3b; text-shadow: 0 0 24px #ff6f00; }
+    #result-title.lose { color: #ff5252; text-shadow: 0 0 20px #b71c1c; }
+    #result-sub { font-size: 18px; color: #eee; margin-bottom: 24px; font-family: sans-serif; line-height: 1.6; }
+  </style>
+</head>
+<body>
+
+  <div id="hud">
+    <div class="hud-row">
+      <div id="hp-text">100.0 %</div>
+      <div id="dist-text">あと 284 cm</div>
+    </div>
+    <div class="prog-bar"><div class="prog-fill" id="prog-fill"></div></div>
+  </div>
+  <div id="phase-msg"></div>
+
+  <div id="title-screen" class="overlay">
+    <div class="title">斬撃豆腐</div>
+    <div class="catch">シェフに、角をぶつけろ</div>
+    <div class="desc">
+      鬼の形相で包丁を振るう板長に、純白の豆腐で立ち向かえ！<br>
+      予告線を見て左右にかわし、<strong>あと 0 cm</strong> まで近づけば<br>
+      額に「角」をぶつける<strong>会心の一撃</strong>が炸裂する。<br><br>
+      PC：← / → または A / D で移動<br>
+      スマホ：画面の左右をタップ／ドラッグ
+    </div>
+    <button class="btn" id="start-btn">出陣する</button>
+  </div>
+
+  <div id="result-screen" class="overlay">
+    <div id="result-title">会心の一撃</div>
+    <div id="result-sub"></div>
+    <button class="btn" id="retry-btn">もう一丁いく</button>
+  </div>
+
+  <canvas id="game"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // サウンド
+    let audioCtx = null;
+    function initAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+    function playSlash(vol = 0.08, freq = 900) {
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(140, audioCtx.currentTime + 0.14);
+      g.gain.setValueAtTime(vol, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + 0.15);
+    }
+    function playHit() {
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'triangle'; o.frequency.setValueAtTime(180, audioCtx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.25);
+      g.gain.setValueAtTime(0.18, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.26);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + 0.26);
+    }
+
+    // ゲーム状態
+    const TOTAL_DIST = 284; // cm
+    let state = 'title'; // title, play, climax, end
+    let dist = TOTAL_DIST;
+    let hp = 100.0;
+    let playerX = 0; // -1 (左端) 〜 1 (右端)
+    let targetX = 0;
+    let invuln = 0;
+    let shake = 0;
+    let slashTimer = 0;
+    let slashes = []; // { x, angle, warn, life, active, color, type }
+    let pieces = [];  // 削れた豆腐のかけら
+    let msgTimer = 0;
+    let lastPhase = -1;
+    let climaxT = 0;
+    let chefBump = false;
+    let chefArmSwing = 0;
+
+    // 入力
+    const keys = {};
+    window.addEventListener('keydown', e => { keys[e.code] = true; });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+    let pointerActive = false;
+    function handlePointer(clientX) {
+      const boardHalf = Math.min(canvas.width * 0.36, 220);
+      const norm = (clientX - canvas.width / 2) / boardHalf;
+      targetX = Math.max(-0.88, Math.min(0.88, norm));
+    }
+    canvas.addEventListener('pointerdown', e => { if (state === 'play') { pointerActive = true; handlePointer(e.clientX); } });
+    canvas.addEventListener('pointermove', e => { if (state === 'play' && pointerActive) handlePointer(e.clientX); });
+    window.addEventListener('pointerup', () => { pointerActive = false; });
+
+    function showMsg(text, dur = 2.0) {
+      const el = document.getElementById('phase-msg');
+      el.textContent = text;
+      el.style.display = 'block';
+      msgTimer = dur;
+    }
+
+    function startGame() {
+      initAudio();
+      state = 'play';
+      dist = TOTAL_DIST;
+      hp = 100.0;
+      playerX = 0; targetX = 0;
+      invuln = 0; shake = 0;
+      slashes = []; pieces = [];
+      slashTimer = 0.9;
+      lastPhase = -1;
+      climaxT = 0;
+      chefBump = false;
+      document.getElementById('title-screen').style.display = 'none';
+      document.getElementById('result-screen').style.display = 'none';
+      document.getElementById('hud').style.display = 'flex';
+      showMsg('シェフに、角をぶつけろ', 2.0);
+    }
+    document.getElementById('start-btn').addEventListener('click', startGame);
+    document.getElementById('retry-btn').addEventListener('click', startGame);
+
+    function spawnSlash(phase) {
+      chefArmSwing = 1.0;
+      if (phase === 0) {
+        // 通常斬撃（1本）
+        slashes.push({ x: (Math.random() - 0.5) * 1.5, angle: (Math.random() - 0.5) * 0.45, warn: 0.72, life: 0.25, color: '#ffffff', type: 'line', hit: false });
+      } else if (phase === 1) {
+        // 包丁二本め
+        const base = playerX + (Math.random() - 0.5) * 0.6;
+        slashes.push({ x: Math.max(-0.85, Math.min(0.85, base)), angle: (Math.random() - 0.5) * 0.5, warn: 0.58, life: 0.22, color: '#fff59d', type: 'line', hit: false });
+        if (Math.random() < 0.55) {
+          slashes.push({ x: -base * 0.6, angle: -(Math.random() - 0.5) * 0.5, warn: 0.65, life: 0.22, color: '#fff59d', type: 'line', hit: false });
+        }
+      } else if (phase === 2) {
+        // 格子（さいの目）斬撃
+        if (Math.random() < 0.45) {
+          slashes.push({ x: (Math.random() < 0.5 ? -0.35 : 0.35), angle: 0, warn: 0.85, life: 0.35, color: '#e0f7fa', type: 'grid', hit: false });
+        } else {
+          slashes.push({ x: playerX + (Math.random() - 0.5) * 0.5, angle: 0, warn: 0.55, life: 0.22, color: '#ffffff', type: 'line', hit: false });
+        }
+      } else {
+        // 鬼神化による乱舞（赤い斬撃）
+        const count = phase >= 4 ? 2 : 1;
+        for (let i = 0; i < count; i++) {
+          slashes.push({
+            x: (Math.random() - 0.5) * 1.65,
+            angle: (Math.random() - 0.5) * 0.7,
+            warn: 0.46, life: 0.22,
+            color: '#ff5252', type: 'line', hit: false
+          });
+        }
+      }
+    }
+
+    function spawnTofuChips(px, py) {
+      for (let i = 0; i < 8; i++) {
+        pieces.push({
+          x: px, y: py,
+          vx: (Math.random() - 0.5) * 240,
+          vy: -120 - Math.random() * 140,
+          s: 6 + Math.random() * 10,
+          rot: Math.random() * Math.PI,
+          life: 0.8
+        });
+      }
+    }
+
+    function endGame(win) {
+      state = 'end';
+      document.getElementById('hud').style.display = 'none';
+      document.getElementById('phase-msg').style.display = 'none';
+      const t = document.getElementById('result-title');
+      const s = document.getElementById('result-sub');
+      if (win) {
+        t.textContent = '会心の一撃！';
+        t.className = 'win';
+        s.innerHTML = `シェフの額に豆腐の角が炸裂した！<br>残った豆腐：<strong>${hp.toFixed(1)} %</strong>`;
+      } else {
+        t.textContent = '完膚なきまでに刻まれた…';
+        t.className = 'lose';
+        s.innerHTML = `シェフまで あと <strong>${Math.ceil(dist)} cm</strong> だった`;
+      }
+      document.getElementById('result-screen').style.display = 'flex';
+    }
+
+    let last = performance.now();
+    function update(dt) {
+      if (msgTimer > 0) {
+        msgTimer -= dt;
+        if (msgTimer <= 0) document.getElementById('phase-msg').style.display = 'none';
+      }
+      if (shake > 0) shake = Math.max(0, shake - dt * 28);
+      if (chefArmSwing > 0) chefArmSwing = Math.max(0, chefArmSwing - dt * 3.5);
+
+      // 豆腐のかけら
+      for (const p of pieces) {
+        p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; p.rot += dt * 6; p.life -= dt;
+      }
+      pieces = pieces.filter(p => p.life > 0);
+
+      if (state === 'climax') {
+        climaxT += dt;
+        if (climaxT > 0.7 && !chefBump) {
+          chefBump = true; shake = 18; playHit();
+          showMsg('会心の一撃！！', 1.8);
+        }
+        if (climaxT > 2.3) endGame(true);
+        return;
+      }
+      if (state !== 'play') return;
+
+      // 前進
+      dist -= dt * 8.2;
+      if (dist <= 0) {
+        dist = 0; state = 'climax'; climaxT = 0; slashes = [];
+        showMsg('調理される側から、調理する側へ', 1.2);
+        return;
+      }
+
+      // フェーズ判定
+      let phase = 0;
+      if (dist < 220 && dist >= 165) phase = 1;
+      else if (dist < 165 && dist >= 115) phase = 2;
+      else if (dist < 115 && dist >= 55) phase = 3;
+      else if (dist < 55) phase = 4;
+
+      if (phase !== lastPhase) {
+        lastPhase = phase;
+        if (phase === 1) showMsg('包丁、二本め', 2.0);
+        else if (phase === 2) showMsg('さいの目に、されるな', 2.0);
+        else if (phase === 3) showMsg('さらに、速く', 2.0);
+        else if (phase === 4) showMsg('鬼神化による乱舞', 2.2);
+      }
+
+      // プレイヤー移動
+      const moveSpd = 2.6;
+      if (keys['ArrowLeft'] || keys['KeyA']) targetX -= moveSpd * dt;
+      if (keys['ArrowRight'] || keys['KeyD']) targetX += moveSpd * dt;
+      targetX = Math.max(-0.88, Math.min(0.88, targetX));
+      playerX += (targetX - playerX) * Math.min(1, dt * 14);
+      if (invuln > 0) invuln -= dt;
+
+      // 斬撃スポーン
+      slashTimer -= dt;
+      if (slashTimer <= 0) {
+        spawnSlash(phase);
+        const intervals = [0.95, 0.72, 0.68, 0.48, 0.34];
+        slashTimer = intervals[phase];
+      }
+
+      // 斬撃更新＆当たり判定
+      for (const s of slashes) {
+        if (s.warn > 0) {
+          s.warn -= dt;
+          if (s.warn <= 0) playSlash(0.08, phase >= 3 ? 1150 : 880);
+        } else {
+          s.life -= dt;
+          if (!s.hit && invuln <= 0) {
+            const hitDist = Math.abs(playerX - s.x);
+            const hitRange = s.type === 'grid' ? 0.42 : 0.24;
+            if (hitDist < hitRange) {
+              s.hit = true;
+              const dmg = s.type === 'grid' ? 18.5 : (phase >= 3 ? 14.0 : 12.5);
+              hp = Math.max(0, hp - dmg);
+              invuln = 0.55;
+              shake = 14;
+              playHit();
+              const boardHalf = Math.min(canvas.width * 0.36, 220);
+              spawnTofuChips(canvas.width / 2 + playerX * boardHalf, canvas.height * 0.8);
+              if (hp <= 0) { endGame(false); return; }
+            }
+          }
+        }
+      }
+      slashes = slashes.filter(s => s.warn > 0 || s.life > 0);
+
+      // HUD
+      document.getElementById('hp-text').textContent = `${hp.toFixed(1)} %`;
+      document.getElementById('dist-text').textContent = `あと ${Math.ceil(dist)} cm`;
+      document.getElementById('prog-fill').style.width = `${((TOTAL_DIST - dist) / TOTAL_DIST) * 100}%`;
+    }
+
+    function draw() {
+      const w = canvas.width, h = canvas.height;
+      ctx.save();
+      if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+
+      // 厨房の背景
+      const bg = ctx.createLinearGradient(0, 0, 0, h * 0.55);
+      bg.addColorStop(0, '#120d0a'); bg.addColorStop(1, '#2d2118');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+      // コンロの青い火
+      ctx.fillStyle = 'rgba(64, 196, 255, 0.35)';
+      ctx.fillRect(w * 0.2, h * 0.38, 42, 8);
+      ctx.fillRect(w * 0.72, h * 0.38, 42, 8);
+
+      // シェフ（距離が近づくほど大きくなる）
+      const prog = Math.min(1, (TOTAL_DIST - dist) / TOTAL_DIST);
+      const chefScale = 0.75 + prog * 0.65;
+      const cx = w / 2, cy = h * 0.32;
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(chefScale, chefScale);
+      // 胴体（白衣）
+      ctx.fillStyle = '#eceff1'; ctx.fillRect(-52, 22, 104, 110);
+      ctx.fillStyle = '#212121'; ctx.fillRect(-52, 105, 104, 28);
+      // 顔
+      ctx.fillStyle = '#e0ac69'; ctx.beginPath(); ctx.ellipse(0, -10, 32, 38, 0, 0, Math.PI * 2); ctx.fill();
+      // 帽子
+      ctx.fillStyle = '#fafafa'; ctx.fillRect(-30, -72, 60, 42);
+      // 鬼の形相の目と眉
+      ctx.fillStyle = '#111';
+      ctx.beginPath(); ctx.moveTo(-22, -24); ctx.lineTo(-4, -14); ctx.lineTo(-22, -14); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(22, -24); ctx.lineTo(4, -14); ctx.lineTo(22, -14); ctx.fill();
+      ctx.fillStyle = lastPhase >= 3 ? '#ff5252' : '#fff';
+      ctx.beginPath(); ctx.arc(-11, -13, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(11, -13, 3.5, 0, Math.PI * 2); ctx.fill();
+      // タンコブ（クリア時）
+      if (chefBump) {
+        ctx.fillStyle = '#ff1744';
+        ctx.beginPath(); ctx.arc(0, -36, 14, 0, Math.PI * 2); ctx.fill();
+      }
+      // 包丁を構える腕
+      ctx.save(); ctx.translate(58, 30); ctx.rotate(-0.4 + chefArmSwing * 1.1);
+      ctx.fillStyle = '#cfd8dc'; ctx.fillRect(0, -50, 12, 62);
+      ctx.fillStyle = '#3e2723'; ctx.fillRect(1, 12, 10, 22);
+      ctx.restore();
+      ctx.restore();
+
+      // 奥行きのある木のカウンター（まな板）
+      const topW = Math.min(w * 0.36, 220);
+      const botW = Math.min(w * 0.88, 560);
+      const boardY = h * 0.44;
+      const wood = ctx.createLinearGradient(0, boardY, 0, h);
+      wood.addColorStop(0, '#c89b6e'); wood.addColorStop(1, '#9c6f44');
+      ctx.fillStyle = wood;
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - topW / 2, boardY);
+      ctx.lineTo(w / 2 + topW / 2, boardY);
+      ctx.lineTo(w / 2 + botW / 2, h);
+      ctx.lineTo(w / 2 - botW / 2, h);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(62,39,35,0.45)'; ctx.lineWidth = 3; ctx.stroke();
+
+      // 斬撃（予告線＆ビーム）
+      for (const s of slashes) {
+        const sx = w / 2 + s.x * (botW * 0.42);
+        const topX = w / 2 + s.x * (topW * 0.42) + Math.sin(s.angle) * 60;
+        if (s.type === 'grid') {
+          ctx.strokeStyle = s.warn > 0 ? 'rgba(255,255,255,0.35)' : '#e0f7fa';
+          ctx.lineWidth = s.warn > 0 ? 2 : 6;
+          for (let gx = -2; gx <= 2; gx++) {
+            ctx.beginPath(); ctx.moveTo(topX + gx * 18, boardY); ctx.lineTo(sx + gx * 34, h); ctx.stroke();
+          }
+          for (let gy = 0; gy < 4; gy++) {
+            const yy = boardY + (h - boardY) * (0.3 + gy * 0.2);
+            ctx.beginPath(); ctx.moveTo(sx - 80, yy); ctx.lineTo(sx + 80, yy); ctx.stroke();
+          }
+        } else {
+          ctx.save();
+          if (s.warn > 0) {
+            ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+          } else {
+            ctx.strokeStyle = s.color; ctx.lineWidth = 10;
+            ctx.shadowColor = s.color; ctx.shadowBlur = 18;
+          }
+          ctx.beginPath(); ctx.moveTo(topX, boardY - 30); ctx.lineTo(sx, h + 10); ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // プレイヤー（純白の豆腐）
+      const px = w / 2 + playerX * (botW * 0.4);
+      let py = h * 0.8;
+      let tScale = 0.55 + (hp / 100) * 0.45;
+      if (state === 'climax') {
+        const j = Math.min(1, climaxT / 0.7);
+        py = h * 0.8 - Math.sin(j * Math.PI) * (h * 0.52);
+        tScale *= 1 - j * 0.4;
+      }
+      ctx.save(); ctx.translate(px, py);
+      if (invuln > 0 && Math.floor(invuln * 16) % 2 === 0) ctx.globalAlpha = 0.45;
+      // 影
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath(); ctx.ellipse(0, 32 * tScale, 42 * tScale, 12 * tScale, 0, 0, Math.PI * 2); ctx.fill();
+      // 豆腐本体（立体風）
+      const tw = 74 * tScale, th = 78 * tScale;
+      ctx.fillStyle = '#fafafa'; ctx.fillRect(-tw / 2, -th / 2, tw, th);
+      ctx.fillStyle = '#e0e0e0';
+      ctx.beginPath(); ctx.moveTo(-tw / 2, -th / 2); ctx.lineTo(-tw / 2 + 12 * tScale, -th / 2 - 14 * tScale);
+      ctx.lineTo(tw / 2 - 12 * tScale, -th / 2 - 14 * tScale); ctx.lineTo(tw / 2, -th / 2); ctx.closePath(); ctx.fill();
+      ctx.restore();
+
+      // 削れたかけら
+      for (const p of pieces) {
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        ctx.fillStyle = '#fff'; ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillRect(-p.s / 2, -p.s / 2, p.s, p.s);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      update(dt); draw();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
