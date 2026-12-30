@@ -73,7 +73,7 @@
 
   <div id="title-screen" class="overlay">
     <div class="title">斬撃豆腐</div>
-    <div class="catch">シェフに、角をぶつけろ</div>
+    <div class="catch">シェフに、角をぶつけろ（簡単調整版）</div>
     <div class="desc">
       鬼の形相で包丁を振るう板長に、純白の豆腐で立ち向かえ！<br>
       予告線を見て左右にかわし、<strong>あと 0 cm</strong> まで近づけば<br>
@@ -174,7 +174,7 @@
       playerX = 0; targetX = 0;
       invuln = 0; shake = 0;
       slashes = []; pieces = [];
-      slashTimer = 0.9;
+      slashTimer = 1.1;
       lastPhase = -1;
       climaxT = 0;
       chefBump = false;
@@ -190,29 +190,29 @@
       chefArmSwing = 1.0;
       if (phase === 0) {
         // 通常斬撃（1本）
-        slashes.push({ x: (Math.random() - 0.5) * 1.5, angle: (Math.random() - 0.5) * 0.45, warn: 0.72, life: 0.25, color: '#ffffff', type: 'line', hit: false });
+        slashes.push({ x: (Math.random() - 0.5) * 1.5, angle: (Math.random() - 0.5) * 0.45, warn: 0.95, life: 0.25, color: '#ffffff', type: 'line', hit: false });
       } else if (phase === 1) {
         // 包丁二本め
         const base = playerX + (Math.random() - 0.5) * 0.6;
-        slashes.push({ x: Math.max(-0.85, Math.min(0.85, base)), angle: (Math.random() - 0.5) * 0.5, warn: 0.58, life: 0.22, color: '#fff59d', type: 'line', hit: false });
-        if (Math.random() < 0.55) {
-          slashes.push({ x: -base * 0.6, angle: -(Math.random() - 0.5) * 0.5, warn: 0.65, life: 0.22, color: '#fff59d', type: 'line', hit: false });
+        slashes.push({ x: Math.max(-0.85, Math.min(0.85, base)), angle: (Math.random() - 0.5) * 0.5, warn: 0.80, life: 0.22, color: '#fff59d', type: 'line', hit: false });
+        if (Math.random() < 0.4) {
+          slashes.push({ x: -base * 0.6, angle: -(Math.random() - 0.5) * 0.5, warn: 0.85, life: 0.22, color: '#fff59d', type: 'line', hit: false });
         }
       } else if (phase === 2) {
-        // 格子（さいの目）斬撃
-        if (Math.random() < 0.45) {
-          slashes.push({ x: (Math.random() < 0.5 ? -0.35 : 0.35), angle: 0, warn: 0.85, life: 0.35, color: '#e0f7fa', type: 'grid', hit: false });
+        // 格子（さいの目）斬撃（少し当たりを優しく）
+        if (Math.random() < 0.35) {
+          slashes.push({ x: (Math.random() < 0.5 ? -0.35 : 0.35), angle: 0, warn: 1.05, life: 0.35, color: '#e0f7fa', type: 'grid', hit: false });
         } else {
-          slashes.push({ x: playerX + (Math.random() - 0.5) * 0.5, angle: 0, warn: 0.55, life: 0.22, color: '#ffffff', type: 'line', hit: false });
+          slashes.push({ x: playerX + (Math.random() - 0.5) * 0.5, angle: 0, warn: 0.75, life: 0.22, color: '#ffffff', type: 'line', hit: false });
         }
       } else {
-        // 鬼神化による乱舞（赤い斬撃）
+        // 鬼神化による乱舞
         const count = phase >= 4 ? 2 : 1;
         for (let i = 0; i < count; i++) {
           slashes.push({
             x: (Math.random() - 0.5) * 1.65,
             angle: (Math.random() - 0.5) * 0.7,
-            warn: 0.46, life: 0.22,
+            warn: 0.65, life: 0.22,
             color: '#ff5252', type: 'line', hit: false
           });
         }
@@ -276,8 +276,8 @@
       }
       if (state !== 'play') return;
 
-      // 前進
-      dist -= dt * 8.2;
+      // 前進速度をわずかに緩やかにして余裕を持たせる
+      dist -= dt * 7.5;
       if (dist <= 0) {
         dist = 0; state = 'climax'; climaxT = 0; slashes = [];
         showMsg('調理される側から、調理する側へ', 1.2);
@@ -299,23 +299,23 @@
         else if (phase === 4) showMsg('鬼神化による乱舞', 2.2);
       }
 
-      // プレイヤー移動
-      const moveSpd = 2.6;
+      // プレイヤー移動（少し機敏に動けるようにスピードアップ）
+      const moveSpd = 3.2;
       if (keys['ArrowLeft'] || keys['KeyA']) targetX -= moveSpd * dt;
       if (keys['ArrowRight'] || keys['KeyD']) targetX += moveSpd * dt;
       targetX = Math.max(-0.88, Math.min(0.88, targetX));
-      playerX += (targetX - playerX) * Math.min(1, dt * 14);
+      playerX += (targetX - playerX) * Math.min(1, dt * 16);
       if (invuln > 0) invuln -= dt;
 
       // 斬撃スポーン
       slashTimer -= dt;
       if (slashTimer <= 0) {
         spawnSlash(phase);
-        const intervals = [0.95, 0.72, 0.68, 0.48, 0.34];
+        const intervals = [1.1, 0.88, 0.82, 0.60, 0.44];
         slashTimer = intervals[phase];
       }
 
-      // 斬撃更新＆当たり判定
+      // 斬撃更新＆当たり判定（ダメージを低減）
       for (const s of slashes) {
         if (s.warn > 0) {
           s.warn -= dt;
@@ -324,12 +324,12 @@
           s.life -= dt;
           if (!s.hit && invuln <= 0) {
             const hitDist = Math.abs(playerX - s.x);
-            const hitRange = s.type === 'grid' ? 0.42 : 0.24;
+            const hitRange = s.type === 'grid' ? 0.38 : 0.22; // 当たり判定も少しシビアすぎないように調整
             if (hitDist < hitRange) {
               s.hit = true;
-              const dmg = s.type === 'grid' ? 18.5 : (phase >= 3 ? 14.0 : 12.5);
+              const dmg = s.type === 'grid' ? 12.0 : (phase >= 3 ? 10.0 : 8.0); // ダメージ減少
               hp = Math.max(0, hp - dmg);
-              invuln = 0.55;
+              invuln = 0.65; // 無敵時間を長めに
               shake = 14;
               playHit();
               const boardHalf = Math.min(canvas.width * 0.36, 220);
@@ -362,7 +362,7 @@
       ctx.fillRect(w * 0.2, h * 0.38, 42, 8);
       ctx.fillRect(w * 0.72, h * 0.38, 42, 8);
 
-      // シェフ（距離が近づくほど大きくなる）
+      // シェフ
       const prog = Math.min(1, (TOTAL_DIST - dist) / TOTAL_DIST);
       const chefScale = 0.75 + prog * 0.65;
       const cx = w / 2, cy = h * 0.32;
@@ -393,7 +393,7 @@
       ctx.restore();
       ctx.restore();
 
-      // 奥行きのある木のカウンター（まな板）
+      // カウンター（まな板）
       const topW = Math.min(w * 0.36, 220);
       const botW = Math.min(w * 0.88, 560);
       const boardY = h * 0.44;
@@ -449,7 +449,7 @@
       // 影
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath(); ctx.ellipse(0, 32 * tScale, 42 * tScale, 12 * tScale, 0, 0, Math.PI * 2); ctx.fill();
-      // 豆腐本体（立体風）
+      // 豆腐本体
       const tw = 74 * tScale, th = 78 * tScale;
       ctx.fillStyle = '#fafafa'; ctx.fillRect(-tw / 2, -th / 2, tw, th);
       ctx.fillStyle = '#e0e0e0';
